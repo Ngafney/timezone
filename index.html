@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+    <meta name="description" content="A high-resolution, zoomable 3D globe of the world's time zones. See exactly where every time zone boundary falls." />
+    <meta name="theme-color" content="#0a1020" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌐</text></svg>" />
+    <title>Time Zone Globe</title>
+  </head>
+  <body>
+    <div id="map"></div>
+
+    <header class="topbar glass">
+      <div class="brand">
+        <span class="logo">🌐</span>
+        <div>
+          <div class="title">Time Zone Globe</div>
+          <div class="muted small">UTC <span id="utc-clock" class="mono">--:--:--</span></div>
+        </div>
+      </div>
+      <div class="search-wrap">
+        <input id="search" type="search" autocomplete="off" spellcheck="false" placeholder="Search a city, zone, or offset (e.g. Tokyo, PST, +5:30)…" />
+        <ul id="results" hidden></ul>
+      </div>
+    </header>
+
+    <div class="toolbar glass">
+      <div class="seg">
+        <button data-basemap="streets">Streets</button>
+        <button data-basemap="satellite">Satellite</button>
+        <button data-basemap="dark">Dark</button>
+      </div>
+      <div class="seg">
+        <button id="toggle-night" title="Show day / night">☾ Night</button>
+        <button id="toggle-labels" title="Show time zone labels">🏷 Labels</button>
+        <button id="toggle-spin" title="Spin the globe">⟳ Spin</button>
+        <button id="locate" title="Find my location">📍 Me</button>
+      </div>
+    </div>
+
+    <aside id="panel" class="glass"></aside>
+
+    <footer id="legend" class="glass"></footer>
+
+    <div id="tooltip" hidden></div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

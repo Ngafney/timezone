@@ -1,0 +1,150 @@
+// Time-zone helpers built on the browser's own IANA database (Intl).
+
+const fmtCache = new Map();
+function fmt(tz, opts) {
+  const key = tz + JSON.stringify(opts);
+  let f = fmtCache.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', { timeZone: tz, ...opts });
+    fmtCache.set(key, f);
+  }
+  return f;
+}
+
+export function isSupported(tz) {
+  try {
+    fmt(tz, {});
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** UTC offset of `tz` at `date`, in minutes (e.g. +330 for India). null if unknown. */
+export function offsetMinutes(tz, date = new Date()) {
+  try {
+    const part = fmt(tz, { timeZoneName: 'longOffset' })
+      .formatToParts(date)
+      .find((p) => p.type === 'timeZoneName').value; // "GMT+05:30" or "GMT"
+    const m = /GMT([+-])(\d{1,2})(?::(\d{2}))?/.exec(part);
+    if (!m) return 0;
+    const v = Number(m[2]) * 60 + Number(m[3] || 0);
+    return m[1] === '-' ? -v : v;
+  } catch {
+    return null;
+  }
+}
+
+export function formatOffset(min, { short = false } = {}) {
+  if (min == null) return '?';
+  const sign = min < 0 ? '−' : '+';
+  const a = Math.abs(min);
+  const h = Math.floor(a / 60);
+  const m = a % 60;
+  if (short) return `${sign}${h}${m ? ':' + String(m).padStart(2, '0') : ''}`;
+  return `UTC${sign}${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+export function formatDiff(min) {
+  if (min === 0) return 'Same time as you';
+  const a = Math.abs(min);
+  const h = Math.floor(a / 60);
+  const m = a % 60;
+  const s = `${h ? h + 'h' : ''}${m ? (h ? ' ' : '') + m + 'm' : ''}`;
+  return min > 0 ? `${s} ahead of you` : `${s} behind you`;
+}
+
+export function timeString(tz, date = new Date(), seconds = false) {
+  return fmt(tz, {
+    hour: 'numeric',
+    minute: '2-digit',
+    ...(seconds ? { second: '2-digit' } : {}),
+    hour12: use12h(),
+  }).format(date);
+}
+
+export function dateString(tz, date = new Date()) {
+  return fmt(tz, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(date);
+}
+
+export function zoneNames(tz, date = new Date()) {
+  const pick = (style) =>
+    fmt(tz, { timeZoneName: style }).formatToParts(date).find((p) => p.type === 'timeZoneName')?.value;
+  return { long: pick('long'), short: pick('short') };
+}
+
+let _12h;
+export function use12h() {
+  if (_12h === undefined) {
+    _12h = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12 ?? false;
+  }
+  return _12h;
+}
+
+/** Info about daylight saving for a zone around `date`. */
+export function dstInfo(tz, date = new Date()) {
+  const y = date.getUTCFullYear();
+  const jan = offsetMinutes(tz, new Date(Date.UTC(y, 0, 1)));
+  const jul = offsetMinutes(tz, new Date(Date.UTC(y, 6, 1)));
+  const now = offsetMinutes(tz, date);
+  const observes = jan !== jul;
+  return {
+    observes,
+    inDst: observes && now === Math.max(jan, jul),
+    standard: Math.min(jan, jul),
+    next: nextTransition(tz, date),
+  };
+}
+
+/** Next instant (within ~13 months) when the zone's UTC offset changes. */
+export function nextTransition(tz, from = new Date()) {
+  const start = offsetMinutes(tz, from);
+  const DAY = 86400000;
+  let lo = from.getTime();
+  let hi = null;
+  for (let t = lo + DAY; t < lo + 400 * DAY; t += DAY) {
+    if (offsetMinutes(tz, new Date(t)) !== start) {
+      hi = t;
+      lo = t - DAY;
+      break;
+    }
+  }
+  if (hi == null) return null;
+  while (hi - lo > 60000) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (offsetMinutes(tz, new Date(mid)) === start) lo = mid;
+    else hi = mid;
+  }
+  const at = new Date(Math.ceil(hi / 60000) * 60000);
+  const after = offsetMinutes(tz, at);
+  return { at, before: start, after, delta: after - start };
+}
+
+/** Human-friendly name pieces for an IANA id. */
+export function prettyZone(tzid) {
+  const etc = /^Etc\/GMT([+-])(\d+)$/.exec(tzid);
+  if (etc) {
+    // POSIX-style names have inverted signs: Etc/GMT+5 is UTC−5.
+    const h = Number(etc[2]);
+    const sign = etc[1] === '+' ? '−' : '+';
+    return { city: `UTC${sign}${h}`, region: 'International waters (nautical time)', ocean: true };
+  }
+  if (tzid === 'Etc/UTC' || tzid === 'Etc/GMT') {
+    return { city: 'UTC', region: 'Coordinated Universal Time', ocean: false };
+  }
+  const parts = tzid.split('/');
+  const city = parts.pop().replace(/_/g, ' ');
+  return { city, region: parts.join(' / ').replace(/_/g, ' '), ocean: false };
+}
+
+/** Distinct, readable colour for a UTC offset (neighbouring hours always differ). */
+export function offsetColor(min) {
+  if (min == null) return 'hsl(0, 0%, 60%)';
+  const hours = min / 60; // −12 … +14
+  const hue = Math.round(((hours + 12) / 26) * 320 + 200) % 360;
+  const whole = Number.isInteger(hours);
+  const odd = Math.abs(Math.floor(hours)) % 2 === 1;
+  const light = whole ? (odd ? 46 : 60) : 72;
+  const sat = whole ? 78 : 90;
+  return `hsl(${hue}, ${sat}%, ${light}%)`;
+}
