@@ -7,7 +7,7 @@ import {
   dstInfo, prettyZone, offsetColor, isSupported, use12h,
 } from './tz.js';
 import { nightGeoJSON } from './terminator.js';
-import { appleify } from './apple-style.js';
+import { appleify, DEM } from './apple-style.js';
 
 const BASE = import.meta.env.BASE_URL;
 const abs = (p) => new URL(BASE + p, window.location.href).href;
@@ -202,6 +202,29 @@ function overlayLayers() {
       paint: { 'fill-color': colorExpression(), 'fill-opacity': fillOpacityExpression(), 'fill-antialias': false },
     },
   ];
+  // Terrain shading drawn over the colours, so mountains read through the tint.
+  if (state.basemap !== 'satellite') {
+    below.push({
+      id: 'tz-relief',
+      type: 'hillshade',
+      source: 'dem',
+      paint: dark
+        ? {
+            'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 2, 0.6, 8, 0.5, 13, 0.35],
+            'hillshade-shadow-color': 'rgba(0, 0, 0, 0.75)',
+            'hillshade-highlight-color': 'rgba(255, 255, 255, 0.14)',
+            'hillshade-accent-color': 'rgba(0, 0, 0, 0.35)',
+            'hillshade-illumination-anchor': 'viewport',
+          }
+        : {
+            'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 2, 0.65, 8, 0.5, 13, 0.32],
+            'hillshade-shadow-color': 'rgba(55, 66, 48, 0.7)',
+            'hillshade-highlight-color': 'rgba(255, 255, 255, 0.45)',
+            'hillshade-accent-color': 'rgba(55, 66, 48, 0.3)',
+            'hillshade-illumination-anchor': 'viewport',
+          },
+    });
+  }
   const above = [
     {
       id: 'night',
@@ -309,11 +332,10 @@ function withOverlay(style) {
       if (dark) paint['text-color'] = '#e4e7ee';
       return { ...l, paint };
     });
-  // Apple style: tint the land under the relief, water and roads, so oceans stay
-  // blue and roads stay crisp. Other styles: under the basemap's labels.
-  let at = apple
-    ? layers.findIndex((l) => l.id === 'apple-hillshade')
-    : layers.findIndex((l) => l.type === 'symbol');
+  // Colours + relief go just under the water, so oceans stay clean and roads,
+  // borders and labels stay crisp on top.
+  let at = layers.findIndex((l) => l.id === 'water');
+  if (at < 0) at = layers.findIndex((l) => l.type === 'symbol');
   if (at < 0) at = layers.length;
   layers.splice(at, 0, ...below);
   layers.push(...above);
@@ -327,7 +349,7 @@ function withOverlay(style) {
       'fog-color': '#ffffff',
       'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 7, 0],
     },
-    sources: { ...style.sources, ...overlaySources() },
+    sources: { ...style.sources, dem: DEM, ...overlaySources() },
     layers,
   };
 }

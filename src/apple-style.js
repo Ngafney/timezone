@@ -23,26 +23,13 @@ const C = {
   cityLabel: '#2a2c31',
 };
 
-const DEM = {
+export const DEM = {
   type: 'raster-dem',
   tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
   encoding: 'terrarium',
   tileSize: 256,
   maxzoom: 12,
   attribution: 'Terrain: Mapzen / AWS Open Data',
-};
-
-const HILLSHADE = {
-  id: 'apple-hillshade',
-  type: 'hillshade',
-  source: 'apple-dem',
-  paint: {
-    'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 2, 0.45, 8, 0.35, 13, 0.2],
-    'hillshade-shadow-color': 'rgba(70, 86, 60, 0.55)',
-    'hillshade-highlight-color': 'rgba(255, 255, 255, 0.35)',
-    'hillshade-accent-color': 'rgba(70, 86, 60, 0.25)',
-    'hillshade-illumination-anchor': 'viewport',
-  },
 };
 
 const halo = (w = 1.4) => ({ 'text-halo-color': 'rgba(255,255,255,0.92)', 'text-halo-width': w, 'text-halo-blur': 0.3 });
@@ -115,8 +102,6 @@ function restyleLayer(l) {
 /** Returns an Apple-like copy of an OpenFreeMap liberty style, with terrain. */
 export function appleify(style) {
   const layers = style.layers.map(restyleLayer);
-  // Relief goes just under the water so oceans/lakes stay clean.
-  const waterIdx = layers.findIndex((l) => l.id === 'water');
-  layers.splice(waterIdx < 0 ? 1 : waterIdx, 0, HILLSHADE);
-  return { ...style, sources: { ...style.sources, 'apple-dem': DEM }, layers };
+  // Relief is added by main.js on top of the time zone colours.
+  return { ...style, layers };
 }
