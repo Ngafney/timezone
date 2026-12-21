@@ -134,7 +134,8 @@ function colorExpression() {
 function fillOpacityExpression() {
   const stops = {
     streets: [[0, 0.8], [4, 0.66], [8, 0.46], [13, 0.3]],
-    dark: [[0, 0.78], [4, 0.68], [8, 0.48], [13, 0.3]],
+    // Kept lower on the dark map so the background stays dark and white text pops.
+    dark: [[0, 0.5], [4, 0.4], [8, 0.3], [13, 0.22]],
     satellite: [[0, 0.6], [6, 0.42], [12, 0.28]],
   }[state.basemap];
   const hover = ['boolean', ['feature-state', 'hover'], false];
@@ -275,10 +276,10 @@ function overlayLayers() {
       },
       paint: {
         // Ink over a soft glow: no hard white "sticker" outline on the colour.
-        'text-color': dark ? '#ffffff' : '#16181d',
-        'text-halo-color': dark ? 'rgba(8,10,16,0.8)' : 'rgba(255,255,255,0.85)',
-        'text-halo-width': dark ? 1.4 : 1.6,
-        'text-halo-blur': 0.8,
+        'text-color': dark ? '#ffffff' : '#111318',
+        'text-halo-color': dark ? 'rgba(0,0,0,0.92)' : 'rgba(255,255,255,0.96)',
+        'text-halo-width': 2,
+        'text-halo-blur': 0.25,
         'text-opacity': ['case', ['get', 'ocean'], 0.55, 1],
       },
     },
@@ -289,7 +290,22 @@ function overlayLayers() {
 const OVERLAY_IDS = new Set(['night', 'selected-point']);
 function withOverlay(style) {
   const { below, above } = overlayLayers();
-  const layers = (style.layers || []).filter((l) => !l.id.startsWith('tz-') && !OVERLAY_IDS.has(l.id));
+  const dark = isDarkMap();
+  const layers = (style.layers || [])
+    .filter((l) => !l.id.startsWith('tz-') && !OVERLAY_IDS.has(l.id))
+    .map((l) => {
+      // The basemap's own labels were styled for a plain background. Over our
+      // coloured fills they need a solid outline (and, on the dark map, brighter text).
+      if (l.type !== 'symbol' || !l.layout?.['text-field']) return l;
+      const paint = {
+        ...l.paint,
+        'text-halo-color': dark ? 'rgba(0,0,0,0.9)' : 'rgba(255,255,255,0.95)',
+        'text-halo-width': 1.6,
+        'text-halo-blur': 0.25,
+      };
+      if (dark) paint['text-color'] = '#e4e7ee';
+      return { ...l, paint };
+    });
   // Fills go under the basemap's own labels so streets/places stay readable.
   let firstSymbol = layers.findIndex((l) => l.type === 'symbol');
   if (firstSymbol < 0) firstSymbol = layers.length;
