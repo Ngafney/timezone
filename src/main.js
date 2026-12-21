@@ -4,7 +4,7 @@ import { Protocol } from 'pmtiles';
 import './style.css';
 import {
   offsetMinutes, formatOffset, formatDiff, timeString, dateString, zoneNames,
-  dstInfo, prettyZone, offsetColor, isSupported,
+  dstInfo, prettyZone, offsetColor, isSupported, use12h,
 } from './tz.js';
 import { nightGeoJSON } from './terminator.js';
 
@@ -14,11 +14,15 @@ const TILES_URL = 'pmtiles://' + abs('data/timezones.pmtiles');
 const LABELS_URL = abs('data/tz-labels.json');
 const GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
 
+const mqMobile = window.matchMedia('(max-width: 700px)');
+const mqHover = window.matchMedia('(hover: hover) and (pointer: fine)');
+const isMobile = () => mqMobile.matches;
+
 const BASEMAPS = {
-  streets: { name: 'Streets', style: 'https://tiles.openfreemap.org/styles/liberty' },
-  dark: { name: 'Dark', style: 'https://tiles.openfreemap.org/styles/dark' },
+  streets: { style: 'https://tiles.openfreemap.org/styles/liberty', theme: 'light' },
+  dark: { style: 'https://tiles.openfreemap.org/styles/dark', theme: 'dark' },
   satellite: {
-    name: 'Satellite',
+    theme: 'dark',
     style: {
       version: 8,
       glyphs: GLYPHS,
@@ -46,55 +50,58 @@ const BASEMAPS = {
   },
 };
 
-// A minimal style used if the basemap can't be reached (offline, blocked, …).
+// Used if the basemap can't be reached (offline, blocked, …) so the zones still work.
 const FALLBACK_STYLE = {
   version: 8,
   glyphs: GLYPHS,
   sources: {},
-  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#0e1626' } }],
+  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#dfe3e8' } }],
 };
 
 // ---------------------------------------------------------------- state
+const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
 const state = {
-  basemap: localStorage.getItem('tz.basemap') || 'streets',
-  selected: null, // tzid
-  selectedPoint: null, // [lng, lat] the user clicked
+  basemap: localStorage.getItem('tz.basemap2') || (prefersDark ? 'dark' : 'streets'),
+  selected: null,
+  selectedPoint: null,
   hovered: null,
-  highlightOffset: null, // minutes, from legend hover
+  highlightOffset: null,
   showNight: localStorage.getItem('tz.night') !== '0',
-  showLabels: true,
+  showLabels: localStorage.getItem('tz.labels') !== '0',
   spinning: true,
   userTz: Intl.DateTimeFormat().resolvedOptions().timeZone,
-  userLocation: null,
-  zones: [], // from tz-labels.json
+  zones: [],
   zoneById: new Map(),
-  offsets: new Map(), // tzid -> minutes (current)
+  offsets: new Map(),
 };
 
+const $ = (id) => document.getElementById(id);
+const isDarkMap = () => BASEMAPS[state.basemap].theme === 'dark';
+const setTheme = () => (document.documentElement.dataset.theme = isDarkMap() ? 'dark' : 'light');
+setTheme();
+
 // ---------------------------------------------------------------- map
-const protocol = new Protocol();
-maplibregl.addProtocol('pmtiles', protocol.tile);
+maplibregl.addProtocol('pmtiles', new Protocol().tile);
 
 const map = new maplibregl.Map({
   container: 'map',
   style: FALLBACK_STYLE,
-  center: [0, 20],
-  zoom: window.innerWidth < 600 ? 0.6 : 1.6,
+  center: [-30, 25],
+  zoom: isMobile() ? 0.4 : 1.8,
   hash: 'map',
-  maxPitch: 75,
+  maxPitch: 70,
   attributionControl: { compact: true },
-  canvasContextAttributes: { antialias: true },
+  pixelRatio: Math.min(window.devicePixelRatio || 1, 2), // cap for phone GPUs
+  fadeDuration: 150,
 });
 
-map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 const geolocate = new maplibregl.GeolocateControl({
-  positionOptions: { enableHighAccuracy: true },
+  positionOptions: { enableHighAccuracy: true, timeout: 15000 },
   trackUserLocation: false,
   showAccuracyCircle: true,
-  fitBoundsOptions: { maxZoom: 9 },
+  fitBoundsOptions: { maxZoom: 10 },
 });
-map.addControl(geolocate, 'top-right');
-map.addControl(new maplibregl.GlobeControl(), 'top-right');
+map.addControl(geolocate, 'top-right'); // hidden; driven by our own button
 map.addControl(new maplibregl.ScaleControl({ unit: navigator.language === 'en-US' ? 'imperial' : 'metric' }), 'bottom-left');
 
 // ---------------------------------------------------------------- data
@@ -107,7 +114,6 @@ const labelsPromise = fetch(LABELS_URL)
       state.zoneById.set(z.tzid, z);
     }
     refreshOffsets();
-    return zones;
   });
 
 function refreshOffsets() {
@@ -119,20 +125,23 @@ function refreshOffsets() {
 function colorExpression() {
   const expr = ['match', ['get', 'tzid']];
   for (const [tzid, off] of state.offsets) expr.push(tzid, offsetColor(off));
-  expr.push('hsl(0, 0%, 55%)');
-  return expr.length > 3 ? expr : 'hsl(0,0%,55%)';
+  expr.push('#c7c7cc');
+  return expr.length > 3 ? expr : '#c7c7cc';
 }
 
 function fillOpacityExpression() {
-  const sat = state.basemap === 'satellite';
-  const stops = sat ? [[0, 0.45], [6, 0.28], [12, 0.18]] : [[0, 0.62], [5, 0.45], [9, 0.3], [14, 0.22]];
+  const stops = {
+    streets: [[0, 0.62], [4, 0.45], [8, 0.28], [13, 0.18]],
+    dark: [[0, 0.5], [4, 0.36], [8, 0.24], [13, 0.16]],
+    satellite: [[0, 0.42], [6, 0.26], [12, 0.15]],
+  }[state.basemap];
   const hover = ['boolean', ['feature-state', 'hover'], false];
-  let perStop = (v) => ['case', hover, Math.min(0.9, v * 1.45), v];
+  let perStop = (v) => ['case', hover, Math.min(0.85, v + 0.18), v];
   if (state.highlightOffset != null) {
     const ids = [...state.offsets].filter(([, o]) => o === state.highlightOffset).map(([id]) => id);
-    perStop = (v) => ['case', ['in', ['get', 'tzid'], ['literal', ids]], Math.min(0.85, v * 1.6), 0.06];
+    perStop = (v) => ['case', ['in', ['get', 'tzid'], ['literal', ids]], Math.min(0.85, v + 0.25), 0.04];
   }
-  // Zoom must be the top-level input, so build the per-feature logic into each stop.
+  // Zoom has to be the top-level input, so per-feature logic goes into each stop.
   return ['interpolate', ['linear'], ['zoom'], ...stops.flatMap(([z, v]) => [z, perStop(v)])];
 }
 
@@ -140,20 +149,17 @@ function labelData() {
   const now = new Date();
   return {
     type: 'FeatureCollection',
-    features: state.zones.map((z) => {
-      const off = state.offsets.get(z.tzid);
-      const time = timeString(z.tzid, now);
-      return {
-        type: 'Feature',
-        properties: {
-          tzid: z.tzid,
-          ocean: z.pretty.ocean,
-          label: z.pretty.ocean ? `${z.pretty.city}\n${time}` : `${z.pretty.city}\n${time} · ${formatOffset(off, { short: true })}`,
-          rank: -z.area,
-        },
-        geometry: { type: 'Point', coordinates: [z.lon, z.lat] },
-      };
-    }),
+    features: state.zones.map((z) => ({
+      type: 'Feature',
+      properties: {
+        city: z.pretty.city,
+        time: timeString(z.tzid, now),
+        off: z.pretty.ocean ? '' : '  ' + formatOffset(state.offsets.get(z.tzid), { short: true }),
+        ocean: z.pretty.ocean,
+        rank: -z.area,
+      },
+      geometry: { type: 'Point', coordinates: [z.lon, z.lat] },
+    })),
   };
 }
 
@@ -165,7 +171,7 @@ function overlaySources() {
       type: 'vector',
       url: TILES_URL,
       promoteId: { timezones: 'tzid' },
-      attribution: '<a href="https://github.com/evansiroky/timezone-boundary-builder">Time zone boundaries © Evan Siroky / OpenStreetMap contributors (ODbL)</a>',
+      attribution: '<a href="https://github.com/evansiroky/timezone-boundary-builder">Time zones © timezone-boundary-builder / OSM (ODbL)</a>',
     },
     'tz-labels': { type: 'geojson', data: state.zones.length ? labelData() : EMPTY },
     night: { type: 'geojson', data: nightGeoJSON().geojson },
@@ -174,14 +180,12 @@ function overlaySources() {
 }
 
 function overlayLayers() {
-  const sat = state.basemap === 'satellite';
-  const dark = state.basemap === 'dark' || sat;
-  const lineColor = dark ? 'rgba(255,255,255,0.85)' : 'rgba(30,35,60,0.85)';
-  const casing = dark ? 'rgba(0,0,0,0.6)' : 'rgba(255,255,255,0.7)';
+  const dark = isDarkMap();
+  const line = dark ? 'rgba(255,255,255,0.7)' : 'rgba(40,44,56,0.55)';
+  const casing = dark ? 'rgba(0,0,0,0.35)' : 'rgba(255,255,255,0.6)';
+  const accent = dark ? '#0a84ff' : '#0a7aff';
   const sel = state.selected || '';
-  const nightVis = state.showNight ? 'visible' : 'none';
-  const labelVis = state.showLabels ? 'visible' : 'none';
-  const font = ['Noto Sans Bold'];
+  const tzLine = { type: 'line', source: 'tz', 'source-layer': 'timezones' };
 
   const below = [
     {
@@ -197,112 +201,89 @@ function overlayLayers() {
       id: 'night',
       type: 'fill',
       source: 'night',
-      layout: { visibility: nightVis },
-      paint: { 'fill-color': '#000a24', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.16, 8, 0.1] },
+      layout: { visibility: state.showNight ? 'visible' : 'none' },
+      paint: { 'fill-color': '#061433', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.07, 8, 0.04] },
     },
     {
+      ...tzLine,
       id: 'tz-line-casing',
-      type: 'line',
-      source: 'tz',
-      'source-layer': 'timezones',
       layout: { 'line-join': 'round' },
-      paint: {
-        'line-color': casing,
-        'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 0, 1.2, 8, 3, 16, 6],
-        'line-blur': 0.5,
-      },
+      paint: { 'line-color': casing, 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 0, 1, 8, 2.6, 16, 5] },
     },
     {
+      ...tzLine,
       id: 'tz-line',
-      type: 'line',
-      source: 'tz',
-      'source-layer': 'timezones',
       layout: { 'line-join': 'round' },
-      paint: {
-        'line-color': lineColor,
-        'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 0, 0.4, 8, 1.3, 16, 2.6],
-      },
+      paint: { 'line-color': line, 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 0, 0.4, 8, 1.1, 16, 2.2] },
     },
     {
+      ...tzLine,
       id: 'tz-user',
-      type: 'line',
-      source: 'tz',
-      'source-layer': 'timezones',
       filter: ['==', ['get', 'tzid'], state.userTz],
       layout: { 'line-join': 'round' },
       paint: {
-        'line-color': '#3ee6c1',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 0, 1.2, 10, 3],
-        'line-dasharray': [2, 1.5],
+        'line-color': dark ? '#ffffff' : '#1d1d1f',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 0, 1, 10, 2.4],
+        'line-dasharray': [2, 2],
+        'line-opacity': 0.8,
       },
     },
     {
-      id: 'tz-selected-glow',
-      type: 'line',
-      source: 'tz',
-      'source-layer': 'timezones',
+      ...tzLine,
+      id: 'tz-selected-casing',
       filter: ['==', ['get', 'tzid'], sel],
       layout: { 'line-join': 'round' },
-      paint: { 'line-color': '#ffd84d', 'line-width': ['interpolate', ['linear'], ['zoom'], 0, 5, 10, 12], 'line-blur': 6, 'line-opacity': 0.6 },
+      paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 0, 3.5, 10, 7] },
     },
     {
+      ...tzLine,
       id: 'tz-selected',
-      type: 'line',
-      source: 'tz',
-      'source-layer': 'timezones',
       filter: ['==', ['get', 'tzid'], sel],
       layout: { 'line-join': 'round' },
-      paint: { 'line-color': '#ffd84d', 'line-width': ['interpolate', ['linear'], ['zoom'], 0, 1.6, 10, 3.5] },
+      paint: { 'line-color': accent, 'line-width': ['interpolate', ['linear'], ['zoom'], 0, 1.8, 10, 4] },
     },
     {
       id: 'selected-point',
       type: 'circle',
       source: 'selected-point',
-      paint: {
-        'circle-radius': 5,
-        'circle-color': '#ffd84d',
-        'circle-stroke-color': '#1a1a1a',
-        'circle-stroke-width': 2,
-      },
+      paint: { 'circle-radius': 6, 'circle-color': accent, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 },
     },
     {
       id: 'tz-labels',
       type: 'symbol',
       source: 'tz-labels',
       layout: {
-        visibility: labelVis,
-        'text-field': ['get', 'label'],
-        'text-font': font,
-        'text-size': ['interpolate', ['linear'], ['zoom'], 1, 11, 6, ['case', ['get', 'ocean'], 11, 14]],
-        'text-line-height': 1.15,
+        visibility: state.showLabels ? 'visible' : 'none',
+        'text-field': [
+          'format',
+          ['get', 'city'], { 'text-font': ['literal', ['Noto Sans Bold']] },
+          '\n', {},
+          ['get', 'time'], { 'text-font': ['literal', ['Noto Sans Regular']], 'font-scale': 0.92 },
+          ['get', 'off'], { 'text-font': ['literal', ['Noto Sans Regular']], 'font-scale': 0.8, 'text-color': dark ? '#b8b8c0' : '#5a5a62' },
+        ],
+        'text-font': ['Noto Sans Regular'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 0, isMobile() ? 10.5 : 11.5, 6, isMobile() ? 13 : 14],
+        'text-line-height': 1.2,
         'symbol-sort-key': ['get', 'rank'],
-        'text-padding': 6,
+        'text-padding': isMobile() ? 10 : 6,
         'text-max-width': 12,
       },
       paint: {
-        'text-color': dark ? '#ffffff' : '#141a2e',
-        'text-halo-color': dark ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.9)',
-        'text-halo-width': 1.6,
-        'text-opacity': ['case', ['get', 'ocean'], 0.7, 1],
+        'text-color': dark ? '#ffffff' : '#1d1d1f',
+        'text-halo-color': dark ? 'rgba(0,0,0,0.75)' : 'rgba(255,255,255,0.92)',
+        'text-halo-width': 1.5,
+        'text-opacity': ['case', ['get', 'ocean'], 0.6, 1],
       },
     },
   ];
   return { below, above };
 }
 
-function currentProjection() {
-  try {
-    return map.getProjection()?.type === 'mercator' ? 'mercator' : 'globe';
-  } catch {
-    return 'globe';
-  }
-}
-
-/** Merge our overlay into any basemap style. */
+const OVERLAY_IDS = new Set(['night', 'selected-point']);
 function withOverlay(style) {
   const { below, above } = overlayLayers();
-  const layers = (style.layers || []).filter((l) => !l.id.startsWith('tz-') && l.id !== 'night' && l.id !== 'selected-point');
-  // Put fills under the basemap's labels so streets/places stay readable.
+  const layers = (style.layers || []).filter((l) => !l.id.startsWith('tz-') && !OVERLAY_IDS.has(l.id));
+  // Fills go under the basemap's own labels so streets/places stay readable.
   let firstSymbol = layers.findIndex((l) => l.type === 'symbol');
   if (firstSymbol < 0) firstSymbol = layers.length;
   layers.splice(firstSymbol, 0, ...below);
@@ -310,10 +291,10 @@ function withOverlay(style) {
   return {
     ...style,
     glyphs: style.glyphs || GLYPHS,
-    projection: { type: currentProjection() },
+    projection: { type: state.projection || 'globe' },
     sky: {
-      'sky-color': '#0a1330',
-      'horizon-color': '#3a6fd8',
+      'sky-color': isDarkMap() ? '#05070d' : '#cfe3ff',
+      'horizon-color': isDarkMap() ? '#1d3a6e' : '#ffffff',
       'fog-color': '#ffffff',
       'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 7, 0],
     },
@@ -325,60 +306,48 @@ function withOverlay(style) {
 let styleFailed = false;
 function applyBasemap(key) {
   state.basemap = BASEMAPS[key] ? key : 'streets';
-  localStorage.setItem('tz.basemap', state.basemap);
+  localStorage.setItem('tz.basemap2', state.basemap);
+  setTheme();
   styleFailed = false;
   document.querySelectorAll('[data-basemap]').forEach((b) => b.classList.toggle('active', b.dataset.basemap === state.basemap));
-  map.setStyle(BASEMAPS[state.basemap].style, {
-    diff: false,
-    transformStyle: (_prev, next) => withOverlay(next),
-  });
+  map.setStyle(BASEMAPS[state.basemap].style, { diff: false, transformStyle: (_prev, next) => withOverlay(next) });
 }
 
 map.on('error', (e) => {
-  // If the remote basemap style can't load, keep the time-zone map usable.
   const msg = String(e?.error?.message || '');
   if (!styleFailed && !map.style?._loaded && /style|Failed to fetch|NetworkError|Load failed/i.test(msg)) {
     styleFailed = true;
     console.warn('Basemap unavailable, using fallback', msg);
-    // Defer: MapLibre is still unwinding the failed style load at this point.
     setTimeout(() => map.setStyle(withOverlay(FALLBACK_STYLE), { diff: false }), 0);
   }
 });
 
-function refreshPaint() {
+const refreshPaint = () => {
   if (!map.getLayer('tz-fill')) return;
   map.setPaintProperty('tz-fill', 'fill-color', colorExpression());
   map.setPaintProperty('tz-fill', 'fill-opacity', fillOpacityExpression());
-}
+};
+const refreshLabels = () => map.getSource('tz-labels')?.setData(labelData());
+const refreshNight = () => map.getSource('night')?.setData(nightGeoJSON().geojson);
 
-function refreshLabels() {
-  map.getSource('tz-labels')?.setData(labelData());
-}
-
-function refreshNight() {
-  map.getSource('night')?.setData(nightGeoJSON().geojson);
-}
-
-// ------------------------------------------------------- interaction
-const tooltip = document.getElementById('tooltip');
-
+// ------------------------------------------------------- hover (mouse only)
+const tooltip = $('tooltip');
 function setHover(tzid) {
   if (state.hovered === tzid) return;
   if (state.hovered) map.setFeatureState({ source: 'tz', sourceLayer: 'timezones', id: state.hovered }, { hover: false });
   state.hovered = tzid;
   if (tzid) map.setFeatureState({ source: 'tz', sourceLayer: 'timezones', id: tzid }, { hover: true });
 }
-
 map.on('mousemove', 'tz-fill', (e) => {
+  if (!mqHover.matches) return;
   const f = e.features?.[0];
   if (!f) return;
   const tzid = f.properties.tzid;
   setHover(tzid);
   map.getCanvas().style.cursor = 'pointer';
   const p = prettyZone(tzid);
-  const off = offsetMinutes(tzid);
-  tooltip.innerHTML = `<b>${p.city}</b> <span class="muted">${formatOffset(off)}</span><br><span class="tt-time">${timeString(tzid, new Date(), true)}</span> <span class="muted">${p.ocean ? '' : tzid}</span>`;
-  tooltip.style.transform = `translate(${e.point.x + 16}px, ${e.point.y + 16}px)`;
+  tooltip.innerHTML = `<b>${p.city}</b> <span class="muted">${formatOffset(offsetMinutes(tzid))}</span><br><span class="tt-time">${timeString(tzid, new Date(), true)}</span>`;
+  tooltip.style.transform = `translate(${e.point.x + 14}px, ${e.point.y + 14}px)`;
   tooltip.hidden = false;
 });
 map.on('mouseleave', 'tz-fill', () => {
@@ -388,36 +357,48 @@ map.on('mouseleave', 'tz-fill', () => {
 });
 
 map.on('click', (e) => {
+  closeLayers();
   const f = map.queryRenderedFeatures(e.point, { layers: ['tz-fill'] })[0];
-  if (!f) return;
-  select(f.properties.tzid, [e.lngLat.lng, e.lngLat.lat]);
+  if (f) select(f.properties.tzid, [e.lngLat.lng, e.lngLat.lat]);
 });
+
+function sheetPadding() {
+  if (isMobile()) {
+    const sheetH = $('sheet').getBoundingClientRect().height;
+    return { top: 120, bottom: sheetH + 30, left: 30, right: 30 };
+  }
+  return { top: 80, bottom: 60, left: 420, right: 80 };
+}
 
 function select(tzid, point = null, { fly = false } = {}) {
   state.selected = tzid;
   state.selectedPoint = point;
-  for (const id of ['tz-selected', 'tz-selected-glow']) {
+  for (const id of ['tz-selected', 'tz-selected-casing']) {
     if (map.getLayer(id)) map.setFilter(id, ['==', ['get', 'tzid'], tzid || '']);
   }
   map.getSource('selected-point')?.setData(
     point ? { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: point } } : EMPTY,
   );
+  renderPanel();
   if (fly && tzid) {
     const z = state.zoneById.get(tzid);
     if (z) {
       stopSpin();
-      map.fitBounds([[z.bbox[0], z.bbox[1]], [z.bbox[2], z.bbox[3]]], {
-        padding: { top: 80, bottom: 120, left: 40, right: window.innerWidth > 800 ? 380 : 40 },
-        maxZoom: 9,
-        duration: 2200,
-      });
+      map.fitBounds([[z.bbox[0], z.bbox[1]], [z.bbox[2], z.bbox[3]]], { padding: sheetPadding(), maxZoom: 8, duration: 1800 });
     }
   }
-  renderPanel();
 }
 
-// ------------------------------------------------------- info panel
-const panel = document.getElementById('panel');
+// ------------------------------------------------------- sheet / panel
+const sheet = $('sheet');
+const panel = $('panel');
+
+function clockHTML(tz, now) {
+  const t = timeString(tz, now);
+  if (!use12h()) return t;
+  const m = /^(.*?)\s?([AP]M)$/.exec(t);
+  return m ? `${m[1]}<small>${m[2]}</small>` : t;
+}
 
 function renderPanel() {
   const tzid = state.selected || state.userTz;
@@ -428,119 +409,159 @@ function renderPanel() {
   const mine = offsetMinutes(state.userTz, now);
   const names = zoneNames(tzid, now);
   const dst = dstInfo(tzid, now);
+  const abbr = names.short && !/^GMT/.test(names.short) ? names.short : '';
 
-  let dstLine = 'Does not observe daylight saving time';
-  if (dst.observes) {
-    dstLine = dst.inDst ? 'Currently on <b>daylight saving</b> time' : 'Currently on <b>standard</b> time';
-  }
-  let nextLine = '';
+  const sub = [abbr, formatOffset(off), isUser ? 'Your time zone' : formatDiff(off - mine)].filter(Boolean).join(' · ');
+
+  let dstLine = 'Not observed';
+  if (dst.observes) dstLine = dst.inDst ? 'On daylight time now' : 'On standard time now';
+  let next = '';
   if (dst.next) {
     const d = dst.next;
     const when = new Intl.DateTimeFormat(undefined, {
       timeZone: tzid, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
     }).format(d.at);
-    const verb = d.delta > 0 ? 'spring forward' : 'fall back';
-    const amt = Math.abs(d.delta) % 60 ? `${Math.abs(d.delta)} min` : `${Math.abs(d.delta) / 60} h`;
-    nextLine = `<div class="row"><span>Next change</span><span>Clocks ${verb} ${amt} on ${when} → ${formatOffset(d.after)}</span></div>`;
+    const amt = Math.abs(d.delta) % 60 ? `${Math.abs(d.delta)} min` : `${Math.abs(d.delta) / 60} hr`;
+    next = `<div class="row"><span>Next change</span><span>${d.delta > 0 ? 'Forward' : 'Back'} ${amt}<br><span class="muted">${when}</span></span></div>`;
   }
-
   const coord = state.selectedPoint
-    ? `<div class="row"><span>Clicked at</span><span class="mono">${state.selectedPoint[1].toFixed(5)}, ${state.selectedPoint[0].toFixed(5)}</span></div>`
+    ? `<div class="row"><span>Pinned at</span><span class="mono">${state.selectedPoint[1].toFixed(5)}, ${state.selectedPoint[0].toFixed(5)}</span></div>`
     : '';
 
   panel.innerHTML = `
-    <div class="panel-head">
-      <div>
-        <div class="eyebrow">${isUser ? '📍 Your time zone' : p.region || 'Time zone'}</div>
-        <h2>${p.city}</h2>
-        <div class="muted mono small">${tzid}</div>
+    <div class="summary${state.selected ? ' has-close' : ''}" id="summary">
+      <span class="sum-dot" style="--c:${offsetColor(off)}"></span>
+      <div class="sum-main">
+        <div class="sum-title">${p.city}${isUser ? '<span class="you-badge">You</span>' : ''}</div>
+        <div class="sum-sub">${sub}</div>
       </div>
-      ${state.selected ? '<button class="icon-btn" id="panel-close" title="Back to my zone">✕</button>' : ''}
+      <div class="sum-time" id="sum-time">${clockHTML(tzid, now)}</div>
+      ${state.selected ? '<button class="close-btn" id="panel-close" aria-label="Back to my time zone"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' : ''}
     </div>
-    <div class="clock" id="panel-clock">${timeString(tzid, now, true)}</div>
-    <div class="muted date">${dateString(tzid, now)}</div>
-    <div class="chip-row">
-      <span class="chip" style="--c:${offsetColor(off)}">${formatOffset(off)}</span>
-      ${names.short && !/^GMT/.test(names.short) ? `<span class="chip ghost">${names.short}</span>` : ''}
-      ${!isUser ? `<span class="chip ghost">${formatDiff(off - mine)}</span>` : ''}
-      <button class="more-btn" id="panel-more">${panel.classList.contains('expanded') ? 'Less' : 'More'}</button>
-    </div>
-    <div class="rows">
-      ${names.long ? `<div class="row"><span>Name</span><span>${names.long}</span></div>` : ''}
-      <div class="row"><span>DST</span><span>${dstLine}</span></div>
-      ${dst.observes ? `<div class="row"><span>Standard offset</span><span>${formatOffset(dst.standard)}</span></div>` : ''}
-      ${nextLine}
-      ${coord}
-    </div>
-    <div class="btn-row">
-      <button class="btn" id="panel-zoom">Zoom to zone</button>
-      ${!isUser ? '<button class="btn ghost" id="panel-mine">My zone</button>' : ''}
+    <div class="details">
+      <div class="big-clock" id="big-clock">${timeString(tzid, now, true)}</div>
+      <div class="big-date">${dateString(tzid, now)}</div>
+      <div class="rows">
+        ${names.long ? `<div class="row"><span>Name</span><span>${names.long}</span></div>` : ''}
+        <div class="row"><span>Zone ID</span><span class="mono">${tzid}</span></div>
+        <div class="row"><span>Daylight saving</span><span>${dstLine}</span></div>
+        ${dst.observes ? `<div class="row"><span>Standard</span><span>${formatOffset(dst.standard)}</span></div>` : ''}
+        ${next}
+        ${coord}
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="panel-zoom">Show whole zone</button>
+        ${!isUser ? '<button class="btn ghost" id="panel-mine">My zone</button>' : ''}
+      </div>
     </div>
   `;
-  panel.querySelector('#panel-more')?.addEventListener('click', () => {
-    panel.classList.toggle('expanded');
-    renderPanel();
+  $('panel-close')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    select(null);
   });
-  panel.querySelector('#panel-close')?.addEventListener('click', () => select(null));
-  panel.querySelector('#panel-mine')?.addEventListener('click', () => select(null));
-  panel.querySelector('#panel-zoom')?.addEventListener('click', () => select(tzid, state.selectedPoint, { fly: true }));
+  $('panel-mine')?.addEventListener('click', () => select(null, null, { fly: true }) || flyToZone(state.userTz));
+  $('panel-zoom')?.addEventListener('click', () => {
+    if (isMobile()) setExpanded(false);
+    flyToZone(tzid);
+  });
 }
 
+function flyToZone(tzid) {
+  const z = state.zoneById.get(tzid);
+  if (!z) return;
+  stopSpin();
+  requestAnimationFrame(() =>
+    map.fitBounds([[z.bbox[0], z.bbox[1]], [z.bbox[2], z.bbox[3]]], { padding: sheetPadding(), maxZoom: 8, duration: 1800 }),
+  );
+}
+
+// Bottom-sheet behaviour on phones: tap or swipe the handle/summary.
+function setExpanded(v) {
+  sheet.classList.toggle('expanded', v);
+}
+sheet.addEventListener('click', (e) => {
+  if (!isMobile()) return;
+  if (e.target.closest('button, a, .swatch')) return;
+  if (e.target.closest('.grabber, #summary')) setExpanded(!sheet.classList.contains('expanded'));
+});
+let touchY = null;
+sheet.addEventListener('touchstart', (e) => {
+  touchY = sheet.scrollTop <= 0 ? e.touches[0].clientY : null;
+}, { passive: true });
+sheet.addEventListener('touchend', (e) => {
+  if (touchY == null || !isMobile()) return;
+  const dy = e.changedTouches[0].clientY - touchY;
+  if (dy < -30) setExpanded(true);
+  else if (dy > 40) setExpanded(false);
+  touchY = null;
+}, { passive: true });
+map.on('dragstart', () => isMobile() && setExpanded(false));
+
 // ------------------------------------------------------- legend
-const legend = document.getElementById('legend');
+const legend = $('legend');
 function renderLegend() {
   const offs = [...new Set([...state.offsets.values()].filter((o) => o != null))].sort((a, b) => a - b);
   const mine = offsetMinutes(state.userTz);
   legend.innerHTML = offs
-    .map(
-      (o) =>
-        `<button class="swatch${o === mine ? ' mine' : ''}" data-off="${o}" style="--c:${offsetColor(o)}" title="${formatOffset(o)}">${formatOffset(o, { short: true })}</button>`,
-    )
+    .map((o) => {
+      const cls = ['swatch', o === mine && 'mine', o === state.highlightOffset && 'on'].filter(Boolean).join(' ');
+      return `<button class="${cls}" data-off="${o}" style="--c:${offsetColor(o)}" title="${formatOffset(o)}">${formatOffset(o, { short: true })}</button>`;
+    })
     .join('');
+  $('legend-hint').textContent = state.highlightOffset != null
+    ? `Showing ${formatOffset(state.highlightOffset)} · tap again to clear`
+    : mqHover.matches ? 'Hover or click to highlight' : 'Tap one to highlight';
 }
+function setHighlight(o) {
+  state.highlightOffset = o;
+  refreshPaint();
+  renderLegend();
+}
+let pinnedOffset = null;
 legend.addEventListener('mouseover', (e) => {
   const b = e.target.closest('.swatch');
-  if (!b) return;
-  state.highlightOffset = Number(b.dataset.off);
-  refreshPaint();
+  if (b && mqHover.matches && pinnedOffset == null) {
+    state.highlightOffset = Number(b.dataset.off);
+    refreshPaint();
+  }
 });
 legend.addEventListener('mouseleave', () => {
-  state.highlightOffset = null;
-  refreshPaint();
+  if (mqHover.matches && pinnedOffset == null) {
+    state.highlightOffset = null;
+    refreshPaint();
+  }
 });
 legend.addEventListener('click', (e) => {
   const b = e.target.closest('.swatch');
   if (!b) return;
   const o = Number(b.dataset.off);
-  state.highlightOffset = state.highlightOffset === o && e.pointerType !== 'mouse' ? null : o;
-  refreshPaint();
+  pinnedOffset = pinnedOffset === o ? null : o;
+  setHighlight(pinnedOffset);
+  if (pinnedOffset != null && isMobile()) setExpanded(false); // reveal the map
 });
 
 // ------------------------------------------------------- search
-const searchInput = document.getElementById('search');
-const results = document.getElementById('results');
+const searchInput = $('search');
+const results = $('results');
 let activeIdx = -1;
 
 function searchZones(q) {
   q = q.trim().toLowerCase().replace(/\s+/g, ' ');
   if (!q) return [];
   const now = new Date();
-  const offQ = /^(?:utc|gmt)?\s*([+-−])\s*(\d{1,2})(?::?(\d{2}))?$/.exec(q);
+  const offQ = /^(?:utc|gmt)?\s*([+\-−])\s*(\d{1,2})(?::?(\d{2}))?$/.exec(q);
+  const want = offQ ? (offQ[1] === '+' ? 1 : -1) * (Number(offQ[2]) * 60 + Number(offQ[3] || 0)) : null;
   const scored = [];
   for (const z of state.zones) {
     const names = zoneNames(z.tzid, now);
+    const city = z.pretty.city.toLowerCase();
     const hay = `${z.tzid.replace(/_/g, ' ')} ${names.long || ''} ${names.short || ''}`.toLowerCase();
     let score = -1;
-    const city = z.pretty.city.toLowerCase();
     if (city === q) score = 100;
     else if (city.startsWith(q)) score = 80;
     else if ((names.short || '').toLowerCase() === q) score = 70;
     else if (hay.includes(q)) score = 40;
-    if (offQ) {
-      const sign = offQ[1] === '+' ? 1 : -1;
-      const want = sign * (Number(offQ[2]) * 60 + Number(offQ[3] || 0));
-      if (state.offsets.get(z.tzid) === want) score = 50;
-    }
+    if (want != null && state.offsets.get(z.tzid) === want) score = 50;
     if (score >= 0) scored.push({ z, score: score + Math.min(z.area * 100, 10) });
   }
   return scored.sort((a, b) => b.score - a.score).slice(0, 12).map((s) => s.z);
@@ -548,14 +569,19 @@ function searchZones(q) {
 
 function renderResults(list) {
   activeIdx = list.length ? 0 : -1;
-  results.hidden = !list.length;
+  const q = searchInput.value.trim();
+  results.hidden = !q;
+  if (!list.length) {
+    results.innerHTML = `<li class="no-results">No time zones match “${q.replace(/</g, '&lt;')}”</li>`;
+    return;
+  }
   const now = new Date();
   results.innerHTML = list
     .map(
       (z, i) => `<li data-tz="${z.tzid}" class="${i === 0 ? 'active' : ''}">
         <span class="dot" style="--c:${offsetColor(state.offsets.get(z.tzid))}"></span>
-        <span class="r-main"><b>${z.pretty.city}</b><span class="muted small">${z.pretty.ocean ? z.pretty.region : z.tzid}</span></span>
-        <span class="r-time">${timeString(z.tzid, now)}<span class="muted small">${formatOffset(state.offsets.get(z.tzid), { short: true })}</span></span>
+        <span class="r-main"><b>${z.pretty.city}</b><span class="muted small">${z.pretty.ocean ? z.pretty.region : z.tzid.replace(/_/g, ' ')}</span></span>
+        <span class="r-time">${timeString(z.tzid, now)}<span class="muted small">${formatOffset(state.offsets.get(z.tzid))}</span></span>
       </li>`,
     )
     .join('');
@@ -563,7 +589,7 @@ function renderResults(list) {
 
 searchInput.addEventListener('input', () => renderResults(searchZones(searchInput.value)));
 searchInput.addEventListener('keydown', (e) => {
-  const items = [...results.querySelectorAll('li')];
+  const items = [...results.querySelectorAll('li[data-tz]')];
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
     if (!items.length) return;
@@ -576,15 +602,17 @@ searchInput.addEventListener('keydown', (e) => {
     searchInput.blur();
   }
 });
-results.addEventListener('mousedown', (e) => {
-  const li = e.target.closest('li');
-  if (li) {
-    e.preventDefault();
-    choose(li.dataset.tz);
-  }
+results.addEventListener('click', (e) => {
+  const li = e.target.closest('li[data-tz]');
+  if (li) choose(li.dataset.tz);
 });
-searchInput.addEventListener('blur', () => setTimeout(() => (results.hidden = true), 100));
-searchInput.addEventListener('focus', () => searchInput.value && renderResults(searchZones(searchInput.value)));
+results.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus so blur doesn't hide first
+searchInput.addEventListener('blur', () => setTimeout(() => (results.hidden = true), 150));
+searchInput.addEventListener('focus', () => {
+  closeLayers();
+  if (isMobile()) setExpanded(false);
+  if (searchInput.value) renderResults(searchZones(searchInput.value));
+});
 document.addEventListener('keydown', (e) => {
   if (e.key === '/' && document.activeElement !== searchInput) {
     e.preventDefault();
@@ -600,58 +628,96 @@ function choose(tzid) {
   select(tzid, z ? [z.lon, z.lat] : null, { fly: true });
 }
 
-// ------------------------------------------------------- toolbar
+// ------------------------------------------------------- map options popover
+const layersBtn = $('layers-btn');
+const layersPop = $('layers');
+function closeLayers() {
+  layersPop.hidden = true;
+  layersBtn.setAttribute('aria-expanded', 'false');
+}
+layersBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const open = layersPop.hidden;
+  layersPop.hidden = !open;
+  layersBtn.setAttribute('aria-expanded', String(open));
+  if (open && isMobile()) setExpanded(false);
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!layersPop.hidden && !e.target.closest('#layers, #layers-btn')) closeLayers();
+});
+
 document.querySelectorAll('[data-basemap]').forEach((b) =>
   b.addEventListener('click', () => b.dataset.basemap !== state.basemap && applyBasemap(b.dataset.basemap)),
 );
 
-const nightBtn = document.getElementById('toggle-night');
-const labelsBtn = document.getElementById('toggle-labels');
-const spinBtn = document.getElementById('toggle-spin');
-const locateBtn = document.getElementById('locate');
-
+const nightBox = $('toggle-night');
+const labelsBox = $('toggle-labels');
+const spinBox = $('toggle-spin');
 function syncToggles() {
-  nightBtn.classList.toggle('active', state.showNight);
-  labelsBtn.classList.toggle('active', state.showLabels);
-  spinBtn.classList.toggle('active', state.spinning);
+  nightBox.checked = state.showNight;
+  labelsBox.checked = state.showLabels;
+  spinBox.checked = state.spinning;
 }
-nightBtn.addEventListener('click', () => {
-  state.showNight = !state.showNight;
+nightBox.addEventListener('change', () => {
+  state.showNight = nightBox.checked;
   localStorage.setItem('tz.night', state.showNight ? '1' : '0');
   map.getLayer('night') && map.setLayoutProperty('night', 'visibility', state.showNight ? 'visible' : 'none');
-  syncToggles();
 });
-labelsBtn.addEventListener('click', () => {
-  state.showLabels = !state.showLabels;
+labelsBox.addEventListener('change', () => {
+  state.showLabels = labelsBox.checked;
+  localStorage.setItem('tz.labels', state.showLabels ? '1' : '0');
   map.getLayer('tz-labels') && map.setLayoutProperty('tz-labels', 'visibility', state.showLabels ? 'visible' : 'none');
-  syncToggles();
 });
-spinBtn.addEventListener('click', () => {
-  state.spinning ? stopSpin() : startSpin();
-});
+spinBox.addEventListener('change', () => (spinBox.checked ? startSpin() : stopSpin()));
+
+// ------------------------------------------------------- floating buttons
+$('zoom-in').addEventListener('click', () => map.zoomIn());
+$('zoom-out').addEventListener('click', () => map.zoomOut());
+$('north').addEventListener('click', () => map.easeTo({ bearing: 0, pitch: 0 }));
+const northBtn = $('north');
+const compass = northBtn.querySelector('.compass');
+map.on('rotate', syncCompass);
+map.on('pitch', syncCompass);
+function syncCompass() {
+  const b = map.getBearing();
+  northBtn.hidden = Math.abs(b) < 0.5 && map.getPitch() < 1;
+  compass.style.transform = `rotate(${-b}deg)`;
+}
+
+const locateBtn = $('locate');
 locateBtn.addEventListener('click', () => {
   stopSpin();
+  locateBtn.classList.add('active');
   geolocate.trigger();
 });
-
+geolocate.on('error', () => locateBtn.classList.remove('active'));
 geolocate.on('geolocate', (pos) => {
   const lngLat = [pos.coords.longitude, pos.coords.latitude];
-  state.userLocation = lngLat;
-  // Figure out which zone polygon you're physically standing in once tiles render.
+  // Which zone polygon are you physically standing in? Check once tiles render.
   map.once('idle', () => {
-    const pt = map.project(lngLat);
-    const f = map.queryRenderedFeatures(pt, { layers: ['tz-fill'] })[0];
+    const f = map.queryRenderedFeatures(map.project(lngLat), { layers: ['tz-fill'] })[0];
     if (f) select(f.properties.tzid, lngLat);
   });
 });
 
+state.projection = localStorage.getItem('tz.projection') || 'globe';
+function syncProjection() {
+  document.body.classList.toggle('flat', state.projection === 'mercator');
+}
+$('projection').addEventListener('click', () => {
+  state.projection = state.projection === 'globe' ? 'mercator' : 'globe';
+  localStorage.setItem('tz.projection', state.projection);
+  map.setProjection({ type: state.projection });
+  syncProjection();
+});
+syncProjection();
+
 // ------------------------------------------------------- globe spin
 let spinTimer = null;
 function spinStep() {
-  if (!state.spinning) return;
-  if (map.getZoom() > 4 || map.isMoving()) return;
+  if (!state.spinning || map.getZoom() > 4 || map.isMoving() || document.hidden) return;
   const c = map.getCenter();
-  c.lng -= 360 / 120; // one revolution every ~2 minutes
+  c.lng -= 3; // ~2 minutes per revolution
   map.easeTo({ center: c, duration: 1000, easing: (n) => n });
 }
 function startSpin() {
@@ -661,6 +727,7 @@ function startSpin() {
   spinStep();
 }
 function stopSpin() {
+  if (!state.spinning) return;
   state.spinning = false;
   syncToggles();
   clearInterval(spinTimer);
@@ -668,22 +735,24 @@ function stopSpin() {
   map.stop();
 }
 for (const ev of ['mousedown', 'touchstart', 'wheel', 'dragstart']) {
-  map.on(ev, (e) => e.originalEvent && state.spinning && stopSpin());
+  map.on(ev, (e) => e.originalEvent && stopSpin());
 }
 
 // ------------------------------------------------------- clocks
-const utcClock = document.getElementById('utc-clock');
 let lastMinute = -1;
 function tick() {
   const now = new Date();
-  utcClock.textContent = new Intl.DateTimeFormat('en-GB', {
+  $('utc-clock').textContent = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'UTC', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
   }).format(now);
-  const clock = document.getElementById('panel-clock');
-  if (clock) clock.textContent = timeString(state.selected || state.userTz, now, true);
+  const tz = state.selected || state.userTz;
+  const big = $('big-clock');
+  if (big) big.textContent = timeString(tz, now, true);
   if (now.getMinutes() !== lastMinute) {
     const first = lastMinute === -1;
     lastMinute = now.getMinutes();
+    const sum = $('sum-time');
+    if (sum) sum.innerHTML = clockHTML(tz, now);
     if (!first) {
       refreshOffsets();
       refreshPaint();
@@ -696,30 +765,30 @@ function tick() {
 
 // ------------------------------------------------------- boot
 const urlTz = new URLSearchParams(location.search).get('tz');
-if (map.getZoom() > 3) state.spinning = false; // opened at a deep link: don't spin
+if (map.getZoom() > 3 || urlTz) state.spinning = false;
 syncToggles();
 
 labelsPromise.then(() => {
   renderLegend();
-  applyBasemap(state.basemap);
   renderPanel();
+  applyBasemap(state.basemap);
   map.once('style.load', () => {
     if (urlTz && state.zoneById.has(urlTz)) choose(urlTz);
-    if (state.spinning) startSpin();
+    if (state.spinning) {
+      state.spinning = false;
+      startSpin();
+    }
   });
   tick();
   setInterval(tick, 1000);
 });
 
-// Re-apply selection/hover after basemap switches rebuild the style.
+// Re-apply selection after a basemap switch rebuilds the style.
 map.on('style.load', () => {
-  // Keep the attribution collapsed to its (i) button on small screens.
-  if (window.innerWidth < 800) {
-    document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
-  }
   state.hovered = null;
   select(state.selected, state.selectedPoint);
 });
 
-// Expose for debugging in the console.
+mqMobile.addEventListener('change', () => setExpanded(false));
+
 window.tzmap = { map, state, select };

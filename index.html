@@ -2,46 +2,79 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
     <meta name="description" content="A high-resolution, zoomable 3D globe of the world's time zones. See exactly where every time zone boundary falls." />
-    <meta name="theme-color" content="#0a1020" />
+    <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌐</text></svg>" />
     <title>Time Zone Globe</title>
   </head>
   <body>
     <div id="map"></div>
 
-    <header class="topbar glass">
-      <div class="brand">
-        <span class="logo">🌐</span>
-        <div>
-          <div class="title">Time Zone Globe</div>
-          <div class="muted small">UTC <span id="utc-clock" class="mono">--:--:--</span></div>
-        </div>
-      </div>
-      <div class="search-wrap">
-        <input id="search" type="search" autocomplete="off" spellcheck="false" placeholder="Search a city, zone, or offset (e.g. Tokyo, PST, +5:30)…" />
-        <ul id="results" hidden></ul>
-      </div>
+    <!-- Search -->
+    <header class="searchbar card">
+      <svg class="i search-i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="search" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false"
+        placeholder="Search city, zone, or offset" aria-label="Search time zones" />
+      <button id="layers-btn" class="icon-btn" aria-label="Map options" aria-expanded="false">
+        <svg class="i" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg>
+      </button>
+      <ul id="results" hidden></ul>
     </header>
 
-    <div class="toolbar glass">
-      <div class="seg">
-        <button data-basemap="streets">Streets</button>
-        <button data-basemap="satellite">Satellite</button>
-        <button data-basemap="dark">Dark</button>
+    <!-- Map options -->
+    <div id="layers" class="card popover" hidden>
+      <div class="pop-title">Map style</div>
+      <div class="basemaps">
+        <button data-basemap="streets"><span class="thumb t-streets"></span>Streets</button>
+        <button data-basemap="satellite"><span class="thumb t-satellite"></span>Satellite</button>
+        <button data-basemap="dark"><span class="thumb t-dark"></span>Dark</button>
       </div>
-      <div class="seg">
-        <button id="toggle-night" title="Show day / night">☾ Night</button>
-        <button id="toggle-labels" title="Show time zone labels">🏷 Labels</button>
-        <button id="toggle-spin" title="Spin the globe">⟳ Spin</button>
-        <button id="locate" title="Find my location">📍 Me</button>
-      </div>
+      <div class="pop-title">Show</div>
+      <label class="toggle"><span>Day &amp; night</span><input type="checkbox" id="toggle-night" /><i></i></label>
+      <label class="toggle"><span>Zone labels</span><input type="checkbox" id="toggle-labels" /><i></i></label>
+      <label class="toggle"><span>Spin the globe</span><input type="checkbox" id="toggle-spin" /><i></i></label>
+      <div class="pop-foot muted">UTC now <span id="utc-clock" class="mono">--:--:--</span></div>
     </div>
 
-    <aside id="panel" class="glass"></aside>
+    <!-- Floating map buttons -->
+    <div class="fabs">
+      <div class="fab-group desktop-only">
+        <button class="fab" id="zoom-in" aria-label="Zoom in"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button class="fab" id="zoom-out" aria-label="Zoom out"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      </div>
+      <button class="fab" id="north" aria-label="Reset north" hidden>
+        <svg class="i compass" viewBox="0 0 24 24"><path d="m12 3 4 9h-8l4-9Z" fill="#ff3b30" stroke="none"/><path d="m12 21-4-9h8l-4 9Z" fill="currentColor" stroke="none" opacity=".35"/></svg>
+      </button>
+      <button class="fab" id="locate" aria-label="Find my location">
+        <svg class="i" viewBox="0 0 24 24"><path d="M21 3 3 10.5l7.5 3 3 7.5L21 3Z"/></svg>
+      </button>
+      <button class="fab" id="projection" aria-label="Switch globe / flat map">
+        <svg class="i globe-i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3Z"/></svg>
+        <svg class="i flat-i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 12h18M9 5v14M15 5v14"/></svg>
+      </button>
+    </div>
 
-    <footer id="legend" class="glass"></footer>
+    <!-- Info sheet: bottom sheet on phones, side card on desktop -->
+    <aside id="sheet" class="card">
+      <div class="grabber" aria-hidden="true"></div>
+      <div id="panel"></div>
+      <div class="details-only">
+        <div class="legend-title">
+          <span>UTC offsets right now</span>
+          <span class="muted small" id="legend-hint">Tap one to highlight</span>
+        </div>
+        <div id="legend"></div>
+        <div class="credits muted">
+          Boundaries © <a href="https://github.com/evansiroky/timezone-boundary-builder" target="_blank" rel="noopener">timezone-boundary-builder</a>
+          · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>
+          · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · Imagery © Esri
+        </div>
+      </div>
+    </aside>
 
     <div id="tooltip" hidden></div>
 

@@ -115,7 +115,7 @@ export function nextTransition(tz, from = new Date()) {
     if (offsetMinutes(tz, new Date(mid)) === start) lo = mid;
     else hi = mid;
   }
-  const at = new Date(Math.ceil(hi / 60000) * 60000);
+  const at = new Date(Math.floor(hi / 60000) * 60000); // transitions fall on whole minutes
   const after = offsetMinutes(tz, at);
   return { at, before: start, after, delta: after - start };
 }
@@ -137,14 +137,19 @@ export function prettyZone(tzid) {
   return { city, region: parts.join(' / ').replace(/_/g, ' '), ocean: false };
 }
 
-/** Distinct, readable colour for a UTC offset (neighbouring hours always differ). */
+// Soft, map-like pastels. Consecutive whole-hour offsets always get different colours.
+const PALETTE = ['#f4c86a', '#8ec5ea', '#a6d99a', '#f2a48f', '#c3b4ec', '#7fd3c8', '#f5b3cf', '#d3dc82'];
+
+function mixWhite(hex, t) {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => Math.round(c + (255 - c) * t));
+  return `rgb(${ch.join(',')})`;
+}
+
+/** Colour for a UTC offset in minutes. Half/quarter-hour zones use a paler tint of the hour below. */
 export function offsetColor(min) {
-  if (min == null) return 'hsl(0, 0%, 60%)';
-  const hours = min / 60; // −12 … +14
-  const hue = Math.round(((hours + 12) / 26) * 320 + 200) % 360;
-  const whole = Number.isInteger(hours);
-  const odd = Math.abs(Math.floor(hours)) % 2 === 1;
-  const light = whole ? (odd ? 46 : 60) : 72;
-  const sat = whole ? 78 : 90;
-  return `hsl(${hue}, ${sat}%, ${light}%)`;
+  if (min == null) return '#c7c7cc';
+  const hour = Math.floor(min / 60);
+  const base = PALETTE[(((hour + 12) % PALETTE.length) + PALETTE.length) % PALETTE.length];
+  return min % 60 === 0 ? base : mixWhite(base, 0.45);
 }
