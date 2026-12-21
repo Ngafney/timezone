@@ -7,6 +7,7 @@ import {
   dstInfo, prettyZone, offsetColor, isSupported, use12h,
 } from './tz.js';
 import { nightGeoJSON } from './terminator.js';
+import { appleify } from './apple-style.js';
 
 const BASE = import.meta.env.BASE_URL;
 const abs = (p) => new URL(BASE + p, window.location.href).href;
@@ -133,7 +134,7 @@ function colorExpression() {
 
 function fillOpacityExpression() {
   const stops = {
-    streets: [[0, 0.8], [4, 0.66], [8, 0.46], [13, 0.3]],
+    streets: [[0, 0.26], [4, 0.2], [7, 0.13], [11, 0.08], [14, 0.05]],
     // Kept lower on the dark map so the background stays dark and white text pops.
     dark: [[0, 0.5], [4, 0.4], [8, 0.3], [13, 0.22]],
     satellite: [[0, 0.6], [6, 0.42], [12, 0.28]],
@@ -291,12 +292,14 @@ const OVERLAY_IDS = new Set(['night', 'selected-point']);
 function withOverlay(style) {
   const { below, above } = overlayLayers();
   const dark = isDarkMap();
+  const apple = state.basemap === 'streets' && style.layers?.some((l) => l.id === 'water');
+  if (apple) style = appleify(style);
   const layers = (style.layers || [])
     .filter((l) => !l.id.startsWith('tz-') && !OVERLAY_IDS.has(l.id))
     .map((l) => {
       // The basemap's own labels were styled for a plain background. Over our
       // coloured fills they need a solid outline (and, on the dark map, brighter text).
-      if (l.type !== 'symbol' || !l.layout?.['text-field']) return l;
+      if (apple || l.type !== 'symbol' || !l.layout?.['text-field']) return l; // apple style sets its own
       const paint = {
         ...l.paint,
         'text-halo-color': dark ? 'rgba(0,0,0,0.9)' : 'rgba(255,255,255,0.95)',
@@ -306,10 +309,13 @@ function withOverlay(style) {
       if (dark) paint['text-color'] = '#e4e7ee';
       return { ...l, paint };
     });
-  // Fills go under the basemap's own labels so streets/places stay readable.
-  let firstSymbol = layers.findIndex((l) => l.type === 'symbol');
-  if (firstSymbol < 0) firstSymbol = layers.length;
-  layers.splice(firstSymbol, 0, ...below);
+  // Apple style: tint the land under the relief, water and roads, so oceans stay
+  // blue and roads stay crisp. Other styles: under the basemap's labels.
+  let at = apple
+    ? layers.findIndex((l) => l.id === 'apple-hillshade')
+    : layers.findIndex((l) => l.type === 'symbol');
+  if (at < 0) at = layers.length;
+  layers.splice(at, 0, ...below);
   layers.push(...above);
   return {
     ...style,
