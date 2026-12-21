@@ -68,7 +68,7 @@ const state = {
   highlightOffset: null,
   showNight: localStorage.getItem('tz.night') !== '0',
   showLabels: localStorage.getItem('tz.labels') !== '0',
-  spinning: true,
+  spinning: false,
   userTz: Intl.DateTimeFormat().resolvedOptions().timeZone,
   zones: [],
   zoneById: new Map(),
@@ -83,11 +83,13 @@ setTheme();
 // ---------------------------------------------------------------- map
 maplibregl.addProtocol('pmtiles', new Protocol().tile);
 
+const openedWithView = /(^|[#&])map=/.test(location.hash);
 const map = new maplibregl.Map({
   container: 'map',
   style: fallbackStyle(),
-  center: [-30, 25],
-  zoom: isMobile() ? 0.4 : 1.8,
+  // Start over the US; replaced below by the user's location or own time zone.
+  center: [-96, 38.5],
+  zoom: isMobile() ? 2.4 : 3.4,
   hash: 'map',
   maxPitch: 70,
   attributionControl: { compact: true },
@@ -778,19 +780,42 @@ function tick() {
 
 // ------------------------------------------------------- boot
 const urlTz = new URLSearchParams(location.search).get('tz');
-if (map.getZoom() > 3 || urlTz) state.spinning = false;
 syncToggles();
+
+/** Pick the opening view: your location (if already allowed), else your own time zone, else the US. */
+async function initialView() {
+  if (openedWithView || urlTz) return; // deep links win
+  let granted = false;
+  try {
+    granted = (await navigator.permissions?.query({ name: 'geolocation' }))?.state === 'granted';
+  } catch {}
+  if (granted) {
+    // No prompt: permission was given on an earlier visit.
+    const prev = geolocate.options.fitBoundsOptions;
+    geolocate.options.fitBoundsOptions = { maxZoom: isMobile() ? 4.6 : 5.2, duration: 0 };
+    geolocate.once('geolocate', () => (geolocate.options.fitBoundsOptions = prev));
+    geolocate.once('error', () => (geolocate.options.fitBoundsOptions = prev));
+    $('locate').classList.add('active');
+    geolocate.trigger();
+    return;
+  }
+  const z = state.zoneById.get(state.userTz);
+  if (z && !z.pretty.ocean) {
+    map.fitBounds([[z.bbox[0], z.bbox[1]], [z.bbox[2], z.bbox[3]]], {
+      padding: sheetPadding(),
+      maxZoom: isMobile() ? 4.2 : 4.8,
+      duration: 0,
+    });
+  }
+}
 
 labelsPromise.then(() => {
   renderLegend();
   renderPanel();
   applyBasemap(state.basemap);
+  initialView();
   map.once('style.load', () => {
     if (urlTz && state.zoneById.has(urlTz)) choose(urlTz);
-    if (state.spinning) {
-      state.spinning = false;
-      startSpin();
-    }
   });
   tick();
   setInterval(tick, 1000);
