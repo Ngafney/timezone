@@ -137,31 +137,62 @@ export function prettyZone(tzid) {
   return { city, region: parts.join(' / ').replace(/_/g, ' '), ocean: false };
 }
 
-// Colour schemes for UTC offsets. Neighbouring whole-hour zones always contrast.
-const VIVID = ['#ffc800', '#ff4fa3', '#34d058', '#ff6b4a', '#14c8b4', '#ff9500', '#a6d900', '#2f9bff'];
-const SIMPLE = { even: '#14a89e', odd: '#f2a516', fractional: '#e2557a' };
+// ------------------------------------------------------------ zone colours
+// One continuous ramp across the day instead of a patchwork of unrelated hues:
+// the hue drifts steadily from blue (UTC−12) through teal, green, gold and
+// coral to rose (UTC+14), so any region you look at shows a few neighbouring,
+// harmonious colours. Lightness alternates between consecutive hours so that
+// zones one hour apart still separate cleanly, and the unusual :30 / :45 zones
+// get their own deeper / paler step of the same hue. Built in OKLCH so every
+// colour has comparable visual weight (and dark text is legible on all of them).
 
-let scheme = 'simple';
-export function setColorScheme(name) {
-  scheme = name === 'vivid' ? 'vivid' : 'simple';
+function oklch(L, C, hDeg) {
+  const h = (hDeg * Math.PI) / 180;
+  const toRgb = (c) => {
+    const a = c * Math.cos(h);
+    const b = c * Math.sin(h);
+    const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+    const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+    const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+    return [
+      4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+      -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+    ];
+  };
+  // Pull chroma in until the colour fits sRGB (keeps hue and lightness true).
+  let rgb = toRgb(C);
+  for (let c = C; c > 0 && rgb.some((v) => v < -0.0005 || v > 1.0005); c -= 0.004) rgb = toRgb(c);
+  const hex = rgb
+    .map((v) => {
+      const x = Math.min(1, Math.max(0, v));
+      const g = x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
+      return Math.round(g * 255).toString(16).padStart(2, '0');
+    })
+    .join('');
+  return '#' + hex;
 }
 
-function mixWhite(hex, t) {
-  const n = parseInt(hex.slice(1), 16);
-  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => Math.round(c + (255 - c) * t));
-  return `rgb(${ch.join(',')})`;
-}
+const HUE_WEST = 256; // UTC−12: blue
+const HUE_EAST = 2; //   UTC+14: rose
+const colorCache = new Map();
 
 /** Colour for a UTC offset in minutes. */
 export function offsetColor(min) {
   if (min == null) return '#c7c7cc';
-  const hour = Math.floor(min / 60);
-  const whole = min % 60 === 0;
-  if (scheme === 'simple') {
-    // Two alternating colours, plus one accent for the unusual :30 / :45 zones.
-    if (!whole) return SIMPLE.fractional;
-    return Math.abs(hour) % 2 === 0 ? SIMPLE.even : SIMPLE.odd;
-  }
-  const base = VIVID[(((hour + 12) % VIVID.length) + VIVID.length) % VIVID.length];
-  return whole ? base : mixWhite(base, 0.4);
+  let c = colorCache.get(min);
+  if (c) return c;
+  const t = Math.min(1, Math.max(0, (min + 720) / 1560));
+  const hue = HUE_WEST + (HUE_EAST - HUE_WEST) * t;
+  // Yellows only look clean when they are light, so the ramp crests there.
+  const base = 0.775 + 0.09 * Math.exp(-(((hue - 108) / 58) ** 2));
+  const frac = ((min % 60) + 60) % 60;
+  const odd = Math.abs(Math.floor(min / 60)) % 2 === 1;
+  let L, C;
+  if (frac === 0) [L, C] = odd ? [base - 0.045, 0.145] : [base + 0.04, 0.12];
+  else if (frac === 30) [L, C] = [base - 0.09, 0.165];
+  else [L, C] = [base + 0.085, 0.075];
+  c = oklch(L, C, hue);
+  colorCache.set(min, c);
+  return c;
 }

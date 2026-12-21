@@ -4,7 +4,7 @@ import { Protocol } from 'pmtiles';
 import './style.css';
 import {
   offsetMinutes, formatOffset, formatDiff, timeString, dateString, zoneNames,
-  dstInfo, prettyZone, offsetColor, isSupported, use12h, setColorScheme,
+  dstInfo, prettyZone, offsetColor, isSupported, use12h,
 } from './tz.js';
 import { nightGeoJSON } from './terminator.js';
 
@@ -51,12 +51,12 @@ const BASEMAPS = {
 };
 
 // Used if the basemap can't be reached (offline, blocked, …) so the zones still work.
-const FALLBACK_STYLE = {
+const fallbackStyle = () => ({
   version: 8,
   glyphs: GLYPHS,
   sources: {},
-  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#dfe3e8' } }],
-};
+  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': isDarkMap() ? '#1b1d22' : '#f8f4f0' } }],
+});
 
 // ---------------------------------------------------------------- state
 const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -85,7 +85,7 @@ maplibregl.addProtocol('pmtiles', new Protocol().tile);
 
 const map = new maplibregl.Map({
   container: 'map',
-  style: FALLBACK_STYLE,
+  style: fallbackStyle(),
   center: [-30, 25],
   zoom: isMobile() ? 0.4 : 1.8,
   hash: 'map',
@@ -131,12 +131,14 @@ function colorExpression() {
 
 function fillOpacityExpression() {
   const stops = {
-    streets: [[0, 0.78], [4, 0.62], [8, 0.42], [13, 0.3]],
-    dark: [[0, 0.7], [4, 0.55], [8, 0.38], [13, 0.26]],
+    streets: [[0, 0.8], [4, 0.66], [8, 0.46], [13, 0.3]],
+    dark: [[0, 0.78], [4, 0.68], [8, 0.48], [13, 0.3]],
     satellite: [[0, 0.6], [6, 0.42], [12, 0.28]],
   }[state.basemap];
   const hover = ['boolean', ['feature-state', 'hover'], false];
-  let perStop = (v) => ['case', hover, Math.min(0.9, v + 0.15), v];
+  // Open-ocean (nautical) zones are only a pale wash, so the land zones carry the colour.
+  const ocean = ['==', ['slice', ['get', 'tzid'], 0, 4], 'Etc/'];
+  let perStop = (v) => ['case', hover, Math.min(0.9, v + 0.15), ocean, v * 0.5, v];
   if (state.highlightOffset != null) {
     const ids = [...state.offsets].filter(([, o]) => o === state.highlightOffset).map(([id]) => id);
     perStop = (v) => ['case', ['in', ['get', 'tzid'], ['literal', ids]], Math.min(0.92, v + 0.2), 0.05];
@@ -202,7 +204,8 @@ function overlayLayers() {
       type: 'fill',
       source: 'night',
       layout: { visibility: state.showNight ? 'visible' : 'none' },
-      paint: { 'fill-color': '#061433', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.07, 8, 0.04] },
+      // Four stacked twilight bands; kept faint so night shades the colours without greying them.
+      paint: { 'fill-color': '#0b1030', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.022, 8, 0.014] },
     },
     {
       ...tzLine,
@@ -259,7 +262,7 @@ function overlayLayers() {
           ['get', 'city'], { 'text-font': ['literal', ['Noto Sans Bold']] },
           '\n', {},
           ['get', 'time'], { 'text-font': ['literal', ['Noto Sans Regular']], 'font-scale': 0.92 },
-          ['get', 'off'], { 'text-font': ['literal', ['Noto Sans Regular']], 'font-scale': 0.8, 'text-color': dark ? '#b8b8c0' : '#5a5a62' },
+          ['get', 'off'], { 'text-font': ['literal', ['Noto Sans Regular']], 'font-scale': 0.82 },
         ],
         'text-font': ['Noto Sans Regular'],
         'text-size': ['interpolate', ['linear'], ['zoom'], 0, isMobile() ? 10.5 : 11.5, 6, isMobile() ? 13 : 14],
@@ -269,10 +272,12 @@ function overlayLayers() {
         'text-max-width': 12,
       },
       paint: {
-        'text-color': dark ? '#ffffff' : '#1d1d1f',
-        'text-halo-color': dark ? 'rgba(0,0,0,0.75)' : 'rgba(255,255,255,0.92)',
-        'text-halo-width': 1.5,
-        'text-opacity': ['case', ['get', 'ocean'], 0.6, 1],
+        // Ink over a soft glow: no hard white "sticker" outline on the colour.
+        'text-color': dark ? '#ffffff' : '#16181d',
+        'text-halo-color': dark ? 'rgba(8,10,16,0.8)' : 'rgba(255,255,255,0.85)',
+        'text-halo-width': dark ? 1.4 : 1.6,
+        'text-halo-blur': 0.8,
+        'text-opacity': ['case', ['get', 'ocean'], 0.55, 1],
       },
     },
   ];
@@ -318,7 +323,7 @@ map.on('error', (e) => {
   if (!styleFailed && !map.style?._loaded && /style|Failed to fetch|NetworkError|Load failed/i.test(msg)) {
     styleFailed = true;
     console.warn('Basemap unavailable, using fallback', msg);
-    setTimeout(() => map.setStyle(withOverlay(FALLBACK_STYLE), { diff: false }), 0);
+    setTimeout(() => map.setStyle(withOverlay(fallbackStyle()), { diff: false }), 0);
   }
 });
 
@@ -477,7 +482,15 @@ function flyToZone(tzid) {
 
 // Bottom-sheet behaviour on phones: tap or swipe the handle/summary.
 function setExpanded(v) {
+  const was = sheet.classList.contains('expanded');
   sheet.classList.toggle('expanded', v);
+  if (v && !was) centerLegend();
+}
+// The phone legend is one scrolling strip: start it on the highlighted / user's own offset.
+function centerLegend() {
+  const lg = $('legend');
+  const el = lg.querySelector('.swatch.on') || lg.querySelector('.swatch.mine');
+  if (el && lg.scrollWidth > lg.clientWidth) lg.scrollLeft = el.offsetLeft - (lg.clientWidth - el.offsetWidth) / 2;
 }
 sheet.addEventListener('click', (e) => {
   if (!isMobile()) return;
@@ -505,7 +518,7 @@ function renderLegend() {
   legend.innerHTML = offs
     .map((o) => {
       const cls = ['swatch', o === mine && 'mine', o === state.highlightOffset && 'on'].filter(Boolean).join(' ');
-      return `<button class="${cls}" data-off="${o}" style="--c:${offsetColor(o)}" title="${formatOffset(o)}">${formatOffset(o, { short: true })}</button>`;
+      return `<button class="${cls}" data-off="${o}" style="--c:${offsetColor(o)}" title="${formatOffset(o)}"><i></i>${formatOffset(o, { short: true })}</button>`;
     })
     .join('');
   $('legend-hint').textContent = state.highlightOffset != null
@@ -648,24 +661,6 @@ document.addEventListener('pointerdown', (e) => {
 
 document.querySelectorAll('[data-basemap]').forEach((b) =>
   b.addEventListener('click', () => b.dataset.basemap !== state.basemap && applyBasemap(b.dataset.basemap)),
-);
-
-// Zone colour scheme
-state.scheme = localStorage.getItem('tz.scheme') || 'simple';
-function applyScheme() {
-  setColorScheme(state.scheme);
-  document.querySelectorAll('[data-scheme]').forEach((b) => b.classList.toggle('active', b.dataset.scheme === state.scheme));
-}
-applyScheme();
-document.querySelectorAll('[data-scheme]').forEach((b) =>
-  b.addEventListener('click', () => {
-    state.scheme = b.dataset.scheme;
-    localStorage.setItem('tz.scheme', state.scheme);
-    applyScheme();
-    refreshPaint();
-    renderLegend();
-    renderPanel();
-  }),
 );
 
 const nightBox = $('toggle-night');

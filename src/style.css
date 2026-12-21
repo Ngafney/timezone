@@ -94,7 +94,7 @@ a { color: inherit; }
 .r-main b { font-weight: 600; }
 .r-main .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .r-time { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; font-weight: 500; }
-.dot { width: 14px; height: 14px; border-radius: 50%; background: var(--c); flex: none; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
+.dot { width: 14px; height: 14px; border-radius: 50%; background: var(--c); flex: none; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1); }
 .no-results { padding: 14px; color: var(--muted); cursor: default !important; }
 
 /* ------------------------------------------------------------ options popover */
@@ -121,13 +121,6 @@ a { color: inherit; }
 .t-satellite { background: radial-gradient(circle at 30% 40%, #5d7f4a, transparent 45%), radial-gradient(circle at 70% 65%, #8a7a5a, transparent 40%), linear-gradient(135deg, #1e3a52, #2f4f3a); }
 .t-dark { background: linear-gradient(90deg, transparent 47%, #3a3d44 47% 53%, transparent 53%), linear-gradient(135deg, #1b1d22 0 45%, #11161f 45%); }
 
-.seg-ctl { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 11px; background: var(--fill); margin-bottom: 14px; }
-.seg-ctl button {
-  border: 0; border-radius: 8px; background: transparent; padding: 8px 6px; cursor: pointer; font-size: 14px; font-weight: 500;
-  display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--muted);
-}
-.seg-ctl button.active { background: var(--card-solid); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
-.sw-prev { width: 22px; height: 10px; border-radius: 3px; flex: none; }
 .toggle {
   display: flex; align-items: center; justify-content: space-between; padding: 9px 2px;
   font-size: 15px; cursor: pointer; border-top: 1px solid var(--line);
@@ -206,14 +199,20 @@ a { color: inherit; }
 .btn.ghost { background: var(--fill-strong); color: var(--text); }
 
 .legend-title { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; font-weight: 600; margin: 16px 0 8px; }
-#legend { display: flex; flex-wrap: wrap; gap: 4px; }
+/* A colour chip with its offset underneath in plain text, so nothing has to be read on colour. */
+#legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 8px 3px; }
 .swatch {
-  flex: none; border: 0; cursor: pointer; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
-  min-width: 40px; padding: 6px 5px; border-radius: 8px; background: var(--c); color: #1d1d1f;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  border: 0; background: none; padding: 0; cursor: pointer; min-width: 0;
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.2;
+  color: var(--muted); text-align: center; white-space: nowrap;
 }
-.swatch.mine { box-shadow: inset 0 0 0 2px #1d1d1f; }
-.swatch.on { outline: 2.5px solid var(--accent); outline-offset: 1px; }
+.swatch i { display: block; height: 22px; border-radius: 6px; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.07); }
+.swatch:hover { color: var(--text); }
+.swatch.mine { color: var(--text); font-weight: 700; }
+.swatch.mine i { box-shadow: 0 0 0 2px var(--card-solid), 0 0 0 3.5px var(--text); }
+.swatch.on { color: var(--accent); font-weight: 700; }
+.swatch.on i { box-shadow: 0 0 0 2px var(--card-solid), 0 0 0 4px var(--accent); }
 .credits { font-size: 11px; margin-top: 14px; line-height: 1.5; }
 
 /* ------------------------------------------------------------ tooltip */
@@ -246,7 +245,7 @@ a { color: inherit; }
     border-radius: 20px 20px 0 0;
     background: var(--card-solid);
     padding: 6px calc(var(--safe-r) + 16px) calc(var(--safe-b) + 12px) calc(var(--safe-l) + 16px);
-    max-height: 72dvh;
+    max-height: 80dvh;
     transition: max-height 0.25s ease;
     touch-action: pan-y;
   }
@@ -259,9 +258,10 @@ a { color: inherit; }
   .close-btn { position: static; display: grid; flex: none; }
   .big-clock { font-size: 38px; }
 
-  #legend { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 0 16px 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  #legend { display: flex; gap: 3px; overflow-x: auto; margin: 0 -16px; padding: 5px 16px 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   #legend::-webkit-scrollbar { display: none; }
-  .swatch { min-width: 46px; padding: 9px 6px; font-size: 12px; }
+  .swatch { flex: none; width: 46px; font-size: 12px; gap: 5px; }
+  .swatch i { height: 26px; border-radius: 7px; }
 
   /* Attribution lives in the sheet on phones; keep the map clear. */
   .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left { display: none; }
