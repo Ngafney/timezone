@@ -137,8 +137,14 @@ export function prettyZone(tzid) {
   return { city, region: parts.join(' / ').replace(/_/g, ' '), ocean: false };
 }
 
-// Bright, saturated hues. Consecutive whole-hour offsets always get different colours.
-const PALETTE = ['#ffc800', '#ff4fa3', '#34d058', '#ff6b4a', '#14c8b4', '#ff9500', '#a6d900', '#2f9bff'];
+// Colour schemes for UTC offsets. Neighbouring whole-hour zones always contrast.
+const VIVID = ['#ffc800', '#ff4fa3', '#34d058', '#ff6b4a', '#14c8b4', '#ff9500', '#a6d900', '#2f9bff'];
+const SIMPLE = { even: '#14a89e', odd: '#f2a516', fractional: '#e2557a' };
+
+let scheme = 'simple';
+export function setColorScheme(name) {
+  scheme = name === 'vivid' ? 'vivid' : 'simple';
+}
 
 function mixWhite(hex, t) {
   const n = parseInt(hex.slice(1), 16);
@@ -146,10 +152,16 @@ function mixWhite(hex, t) {
   return `rgb(${ch.join(',')})`;
 }
 
-/** Colour for a UTC offset in minutes. Half/quarter-hour zones use a paler tint of the hour below. */
+/** Colour for a UTC offset in minutes. */
 export function offsetColor(min) {
   if (min == null) return '#c7c7cc';
   const hour = Math.floor(min / 60);
-  const base = PALETTE[(((hour + 12) % PALETTE.length) + PALETTE.length) % PALETTE.length];
-  return min % 60 === 0 ? base : mixWhite(base, 0.4);
+  const whole = min % 60 === 0;
+  if (scheme === 'simple') {
+    // Two alternating colours, plus one accent for the unusual :30 / :45 zones.
+    if (!whole) return SIMPLE.fractional;
+    return Math.abs(hour) % 2 === 0 ? SIMPLE.even : SIMPLE.odd;
+  }
+  const base = VIVID[(((hour + 12) % VIVID.length) + VIVID.length) % VIVID.length];
+  return whole ? base : mixWhite(base, 0.4);
 }

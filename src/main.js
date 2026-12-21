@@ -4,7 +4,7 @@ import { Protocol } from 'pmtiles';
 import './style.css';
 import {
   offsetMinutes, formatOffset, formatDiff, timeString, dateString, zoneNames,
-  dstInfo, prettyZone, offsetColor, isSupported, use12h,
+  dstInfo, prettyZone, offsetColor, isSupported, use12h, setColorScheme,
 } from './tz.js';
 import { nightGeoJSON } from './terminator.js';
 
@@ -648,6 +648,24 @@ document.addEventListener('pointerdown', (e) => {
 
 document.querySelectorAll('[data-basemap]').forEach((b) =>
   b.addEventListener('click', () => b.dataset.basemap !== state.basemap && applyBasemap(b.dataset.basemap)),
+);
+
+// Zone colour scheme
+state.scheme = localStorage.getItem('tz.scheme') || 'simple';
+function applyScheme() {
+  setColorScheme(state.scheme);
+  document.querySelectorAll('[data-scheme]').forEach((b) => b.classList.toggle('active', b.dataset.scheme === state.scheme));
+}
+applyScheme();
+document.querySelectorAll('[data-scheme]').forEach((b) =>
+  b.addEventListener('click', () => {
+    state.scheme = b.dataset.scheme;
+    localStorage.setItem('tz.scheme', state.scheme);
+    applyScheme();
+    refreshPaint();
+    renderLegend();
+    renderPanel();
+  }),
 );
 
 const nightBox = $('toggle-night');

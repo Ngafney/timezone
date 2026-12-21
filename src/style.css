@@ -121,6 +121,13 @@ a { color: inherit; }
 .t-satellite { background: radial-gradient(circle at 30% 40%, #5d7f4a, transparent 45%), radial-gradient(circle at 70% 65%, #8a7a5a, transparent 40%), linear-gradient(135deg, #1e3a52, #2f4f3a); }
 .t-dark { background: linear-gradient(90deg, transparent 47%, #3a3d44 47% 53%, transparent 53%), linear-gradient(135deg, #1b1d22 0 45%, #11161f 45%); }
 
+.seg-ctl { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 11px; background: var(--fill); margin-bottom: 14px; }
+.seg-ctl button {
+  border: 0; border-radius: 8px; background: transparent; padding: 8px 6px; cursor: pointer; font-size: 14px; font-weight: 500;
+  display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--muted);
+}
+.seg-ctl button.active { background: var(--card-solid); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+.sw-prev { width: 22px; height: 10px; border-radius: 3px; flex: none; }
 .toggle {
   display: flex; align-items: center; justify-content: space-between; padding: 9px 2px;
   font-size: 15px; cursor: pointer; border-top: 1px solid var(--line);
