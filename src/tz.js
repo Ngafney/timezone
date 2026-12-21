@@ -137,8 +137,8 @@ export function prettyZone(tzid) {
   return { city, region: parts.join(' / ').replace(/_/g, ' '), ocean: false };
 }
 
-// Soft, map-like pastels. Consecutive whole-hour offsets always get different colours.
-const PALETTE = ['#f4c86a', '#8ec5ea', '#a6d99a', '#f2a48f', '#c3b4ec', '#7fd3c8', '#f5b3cf', '#d3dc82'];
+// Bright, saturated hues. Consecutive whole-hour offsets always get different colours.
+const PALETTE = ['#ffc800', '#ff4fa3', '#34d058', '#ff6b4a', '#14c8b4', '#ff9500', '#a6d900', '#2f9bff'];
 
 function mixWhite(hex, t) {
   const n = parseInt(hex.slice(1), 16);
@@ -151,5 +151,5 @@ export function offsetColor(min) {
   if (min == null) return '#c7c7cc';
   const hour = Math.floor(min / 60);
   const base = PALETTE[(((hour + 12) % PALETTE.length) + PALETTE.length) % PALETTE.length];
-  return min % 60 === 0 ? base : mixWhite(base, 0.45);
+  return min % 60 === 0 ? base : mixWhite(base, 0.4);
 }

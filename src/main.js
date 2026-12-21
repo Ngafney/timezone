@@ -131,15 +131,15 @@ function colorExpression() {
 
 function fillOpacityExpression() {
   const stops = {
-    streets: [[0, 0.62], [4, 0.45], [8, 0.28], [13, 0.18]],
-    dark: [[0, 0.5], [4, 0.36], [8, 0.24], [13, 0.16]],
-    satellite: [[0, 0.42], [6, 0.26], [12, 0.15]],
+    streets: [[0, 0.78], [4, 0.62], [8, 0.42], [13, 0.3]],
+    dark: [[0, 0.7], [4, 0.55], [8, 0.38], [13, 0.26]],
+    satellite: [[0, 0.6], [6, 0.42], [12, 0.28]],
   }[state.basemap];
   const hover = ['boolean', ['feature-state', 'hover'], false];
-  let perStop = (v) => ['case', hover, Math.min(0.85, v + 0.18), v];
+  let perStop = (v) => ['case', hover, Math.min(0.9, v + 0.15), v];
   if (state.highlightOffset != null) {
     const ids = [...state.offsets].filter(([, o]) => o === state.highlightOffset).map(([id]) => id);
-    perStop = (v) => ['case', ['in', ['get', 'tzid'], ['literal', ids]], Math.min(0.85, v + 0.25), 0.04];
+    perStop = (v) => ['case', ['in', ['get', 'tzid'], ['literal', ids]], Math.min(0.92, v + 0.2), 0.05];
   }
   // Zoom has to be the top-level input, so per-feature logic goes into each stop.
   return ['interpolate', ['linear'], ['zoom'], ...stops.flatMap(([z, v]) => [z, perStop(v)])];
